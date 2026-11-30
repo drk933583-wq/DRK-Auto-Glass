@@ -7,6 +7,10 @@
 import { supabase } from './supabase.js';
 
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';   // loaded only when the glass step opens
+const GLTF_LOADER_URL =
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+
+const CAR_MODEL_URL = './2018_nissan_qashqai.glb';
 const REDUCE_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 let THREE = null, threeLoading = null, codeById = null, current = null;
@@ -31,12 +35,17 @@ const SIDE_PANES = {                                   // polygons (x,y) on the 
 const BODY_PROFILE = [[-2.25, .36], [2.2, .36], [2.3, .46], [2.3, .62], [2.12, .72], [1.7, .80], [1.2, .90], [.95, .93], [-1.35, .93], [-1.9, .90], [-2.2, .82], [-2.3, .66], [-2.28, .46]];
 const CABIN_PROFILE = [[.95, .92], [.30, 1.44], [-.75, 1.44], [-1.35, .92]];
 
-function buildCar(T) {
-  const group = new T.Group(), parts = new Map(), pickables = [], disposables = [];
-  const track = o => { disposables.push(o); return o; };
-  const paint = track(new T.MeshStandardMaterial({ color: 0x1A3F73, metalness: .3, roughness: .38 }));
-  const pillar = track(new T.MeshStandardMaterial({ color: 0x0E2347, metalness: .25, roughness: .5 }));
-  const black = track(new T.MeshStandardMaterial({ color: 0x10151d, roughness: .8 }));
+async function buildCar(T) {
+  const group = await loadCarModel(T);
+
+  return {
+    group,
+    parts: new Map(),
+    pickables: [],
+    occluders: group.children,
+    disposables: []
+  };
+}
 
   const shape = pts => { const s = new T.Shape(); pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y))); s.closePath(); return s; };
   const extrude = (pts, depth, bevel) => {
@@ -92,7 +101,42 @@ function buildCar(T) {
   sh.rotation.x = -Math.PI / 2; sh.position.y = .004; group.add(sh);
   return { group, parts, pickables, occluders: [body, cabin], disposables };
 }
+async function loadCarModel(T) {
+  const { GLTFLoader } = await import(GLTF_LOADER_URL);
 
+  const loader = new GLTFLoader();
+
+  const gltf = await loader.loadAsync(CAR_MODEL_URL);
+
+  const group = gltf.scene;
+
+  // عرض أسماء أجزاء الموديل في Console لفحص الزجاج
+  group.traverse(object => {
+    if (object.isMesh) {
+      console.log('Car Mesh:', object.name);
+    }
+  });
+
+  // حساب أبعاد السيارة ومركزها
+  const box = new T.Box3().setFromObject(group);
+  const size = box.getSize(new T.Vector3());
+  const center = box.getCenter(new T.Vector3());
+
+  // توحيد حجم السيارة مبدئيًا
+  const maxDimension = Math.max(size.x, size.y, size.z);
+  const scale = 4.6 / maxDimension;
+
+  group.scale.setScalar(scale);
+
+  // وضع السيارة في مركز المشهد
+  group.position.set(
+    -center.x * scale,
+    -box.min.y * scale,
+    -center.z * scale
+  );
+
+  return group;
+}
 /* ------------------------------------------------------------------ viewer ---------------------------------------------------------------- */
 const VIEWS = { front: [0, .26], right: [Math.PI / 2, .26], rear: [Math.PI, .26], left: [-Math.PI / 2, .26], top: [Math.PI / 2, 1.32] };
 const VIEW_LABELS = { front: 'أمام', right: 'يمين', rear: 'خلف', left: 'يسار', top: 'من فوق' };
@@ -135,7 +179,18 @@ async function mount(glassEl) {
   scene.add(new T.AmbientLight(0xffffff, .75), new T.HemisphereLight(0xffffff, 0xaab6c4, .7));
   const sun = new T.DirectionalLight(0xffffff, 1.0); sun.position.set(4, 7, 3); scene.add(sun);
   const fill = new T.DirectionalLight(0xbfe9ef, .45); fill.position.set(-5, 3, -4); scene.add(fill);
-  const car = buildCar(T); scene.add(car.group);
+  let car;
+
+try {
+  car = await buildCar(T);
+} catch (error) {
+  host.remove();
+  glassEl.classList.remove('has-3d');
+  if (diagram) diagram.hidden = false;
+  return fail('Car model could not be loaded.', error);
+}
+
+scene.add(car.group);
   for (const p of car.parts.values()) { const b = boxes.get(p.code); p.box = b ? b.box : null; p.label = b ? b.label : p.code; }
 
   const v = { raf: 0, visible: true, t: 0, last: 0, tipTimer: 0, auto: !REDUCE_MOTION, press: null, hover: null,
