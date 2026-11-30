@@ -1,4 +1,4 @@
-/* DR. KHALED – 3D glass-position picker (pairs with js/glass-3d.js) */
+/* DR. KHALED – 3D glass-position picker (pairs with glass-3d.js) */
 .wz-glass.has-3d{grid-template-columns:minmax(0,1fr)}
 
 .wz-3d{position:relative;width:100%;max-width:880px;margin-inline:auto;height:clamp(300px,34vw,380px);border:1px solid var(--silver-200,#DFE5EC);border-radius:var(--radius,14px);overflow:hidden;
@@ -7,6 +7,8 @@
 .wz-3d canvas:active{cursor:grabbing}
 .wz-3d.is-pick canvas{cursor:pointer}
 .wz-3d canvas:focus-visible{box-shadow:inset 0 0 0 3px var(--glass,#3FB0BE)}
+
+.wz-3d__loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:1rem;text-align:center;font-size:.95rem;font-weight:500;color:var(--navy-800,#0F2A52);background:rgba(238,243,248,.85);pointer-events:none}
 
 .wz-3d__views{position:absolute;top:.6rem;inset-inline:0;display:flex;flex-wrap:wrap;justify-content:center;gap:.35rem;padding-inline:.6rem;pointer-events:none}
 .wz-3d__views button{pointer-events:auto;min-height:36px;padding:.25rem .85rem;border:1px solid var(--silver-300,#C3CDD9);border-radius:999px;background:rgba(255,255,255,.92);
