@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="glass-3d.css">
   <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#142C48">
+  <script>try{if(localStorage.getItem('dk_lang')==='en'){document.documentElement.lang='en';document.documentElement.dir='ltr';}}catch(e){}</script>  <!-- avoids a rtl->ltr flash on load -->
   <!-- Import map MUST come before any <script type="module">. Same Three.js URL as THREE_URL in glass-3d.js, so GLTFLoader and the app share ONE Three.js instance. -->
   <script type="importmap">
   {
@@ -66,6 +67,7 @@
 </main>
 <footer class="site-footer"><span data-s="footer_text"></span><a href="#privacy">سياسة الخصوصية</a></footer>
 <noscript><p style="padding:1rem;text-align:center">يلزم تفعيل JavaScript لاستخدام الموقع.</p></noscript>
+<script type="module" src="./i18n.js"></script>
 <script type="module" src="menu.js"></script>
 <script type="module" src="app.js"></script>
 <script src="./register.js" defer></script>
