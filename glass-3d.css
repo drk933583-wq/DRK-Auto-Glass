@@ -2,8 +2,8 @@
 .wz-glass.has-3d{grid-template-columns:minmax(0,1fr)}
 
 .wz-3d{position:relative;width:100%;max-width:880px;margin-inline:auto;height:clamp(300px,34vw,380px);border:1px solid var(--silver-200,#DFE5EC);border-radius:var(--radius,14px);overflow:hidden;
-  background:radial-gradient(ellipse at 50% 30%,#fff 0%,#eef3f8 55%,#dde6ee 100%);touch-action:pan-y;user-select:none;-webkit-user-select:none}
-.wz-3d canvas{display:block;width:100%;height:100%;cursor:grab;outline:none;touch-action:pan-y}
+  background:radial-gradient(ellipse at 50% 30%,#fff 0%,#eef3f8 55%,#dde6ee 100%);touch-action:none;user-select:none;-webkit-user-select:none}
+.wz-3d canvas{display:block;width:100%;height:100%;cursor:grab;outline:none;touch-action:none}
 .wz-3d canvas:active{cursor:grabbing}
 .wz-3d.is-pick canvas{cursor:pointer}
 .wz-3d canvas:focus-visible{box-shadow:inset 0 0 0 3px var(--glass,#3FB0BE)}
@@ -16,6 +16,10 @@
 .wz-3d__views button:hover{border-color:var(--navy-600,#1E4278)}
 .wz-3d__views button.is-active{background:var(--navy-800,#0F2A52);border-color:var(--navy-800,#0F2A52);color:#fff}
 
+.wz-3d__zoom{position:absolute;inset-inline-end:.6rem;bottom:2.6rem;display:flex;flex-direction:column;gap:.35rem}
+.wz-3d__zoom button{width:38px;height:38px;padding:0;border:1px solid var(--silver-300,#C3CDD9);border-radius:50%;background:rgba(255,255,255,.94);font:inherit;font-size:1.2rem;line-height:1;font-weight:500;color:var(--navy-800,#0F2A52);cursor:pointer;touch-action:manipulation}
+.wz-3d__zoom button:hover{border-color:var(--navy-600,#1E4278)}
+.wz-3d__zoom button:active{background:var(--navy-800,#0F2A52);color:#fff}
 .wz-3d__hint{position:absolute;bottom:.55rem;inset-inline:0;padding-inline:.6rem;text-align:center;font-size:.82rem;color:var(--muted,#5A6A80);pointer-events:none}
 .wz-3d__tip{position:absolute;top:0;left:0;transform:translate(-9999px,0);padding:.25rem .75rem;border-radius:8px;background:var(--navy-950,#06122A);color:#fff;font-size:.85rem;
   white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s}
@@ -26,5 +30,7 @@
   .wz-3d{height:clamp(270px,80vw,360px);margin-bottom:.9rem}
   .wz-3d__views{gap:.25rem;flex-wrap:nowrap;top:.5rem}
   .wz-3d__views button{min-height:32px;padding:.15rem .55rem;font-size:.78rem}
-  .wz-3d__hint{font-size:.76rem}
+  .wz-3d__hint{font-size:.74rem}
+  .wz-3d__zoom{bottom:2.9rem}
+  .wz-3d__zoom button{width:36px;height:36px}
 }
