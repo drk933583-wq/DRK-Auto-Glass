@@ -18,7 +18,8 @@ const ENV_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environ
 const CAR_MODEL_URL = new URL('./2018_nissan_qashqai.glb', import.meta.url).href;            // put the .glb in the same folder as this file
 const REDUCE_MOTION = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-let THREE = null, threeLoading = null, codeById = null, current = null;
+let THREE = null, threeLoading = null, codeById = null, current = null, lastError = '', ctxRetries = 0;
+const DEBUG = /[?&]debug3d\b/.test(location.search);                          // open the page with ?debug3d=1 to see on screen WHY the flat drawing is shown
 const loadThree = () => (threeLoading = threeLoading || import(THREE_URL).then(m => (THREE = m)));
 async function loadCodes() {                       // glass_positions.id -> code (public read, same table the wizard uses)
   if (codeById) return codeById;
@@ -156,7 +157,11 @@ async function mount(glassEl) {
   if (glassEl.dataset.dk3d) return;                                              // already loading / mounted / failed: never retry in a loop
   glassEl.dataset.dk3d = 'loading';
   const diagram = glassEl.querySelector('.wz-diagram');
-  const fail = (msg, e) => { console.warn('3D glass picker: ' + msg + ' Keeping the flat drawing.', e || ''); glassEl.dataset.dk3d = 'failed'; };
+  const fail = (msg, e) => {
+    console.warn('3D glass picker: ' + msg + ' Keeping the flat drawing.', e || ''); glassEl.dataset.dk3d = 'failed';
+    lastError = msg + (e && e.message ? ' — ' + e.message : '');
+    if (DEBUG) { const d = el('div', 'wz-note', '3D: ' + lastError); d.style.cssText = 'direction:ltr;text-align:left;color:#b00020;font-weight:600;margin-bottom:.5rem'; glassEl.insertBefore(d, glassEl.firstChild); }
+  };
   let T; try { T = await loadThree(); } catch (e) { return fail('Three.js could not be loaded.', e); }
   let codes; try { codes = await loadCodes(); } catch (e) { return fail('could not read the glass positions.', e); }
   if (!glassEl.isConnected) return;                                              // the step changed while we were loading
@@ -341,7 +346,11 @@ async function mount(glassEl) {
     renderer.render(scene, camera);
   }
   v.raf = requestAnimationFrame(frame);
-  canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); cleanup(true); glassEl.dataset.dk3d = 'failed'; });
+  canvas.addEventListener('webglcontextlost', ev => {                              // phones may drop the WebGL context (memory): rebuild the 3D view instead of giving up
+    ev.preventDefault();
+    if (ctxRetries++ < 2) { cleanup(false); setTimeout(scan, 400); }
+    else { cleanup(true); glassEl.dataset.dk3d = 'failed'; lastError = 'WebGL context lost repeatedly (not enough GPU memory?)'; if (DEBUG) console.warn('3D glass picker: ' + lastError); }
+  });
 
   function cleanup(failed) {
     cancelAnimationFrame(v.raf); clearTimeout(v.tipTimer);
@@ -371,6 +380,7 @@ if (wizard) {
 window.DKGlass3D = {
   version: '2.1',
   get active() { return !!current; },
+  get lastError() { return lastError; },
   selected() { return current ? [...current.car.parts.values()].filter(p => p.on).map(p => p.code) : []; },
   panes() { return current ? [...current.car.parts.keys()] : []; },
   setView(name) { if (current) { current.v.auto = false; current.setView(name); } },
