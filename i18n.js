@@ -47,6 +47,9 @@ const RAW = {
   'الفرع': 'Branch', 'الفروع': 'Branches', 'الخدمة المتنقلة': 'Mobile service', 'خدمة متنقلة': 'Mobile service', 'ملخص الطلب': 'Order summary',
   'تأكيد': 'Confirm', 'إلغاء': 'Cancel', 'تعديل': 'Edit', 'حفظ': 'Save', 'إغلاق': 'Close', 'ابدأ من جديد': 'Start over', 'ملاحظات': 'Notes',
   'اختياري': 'Optional', 'مطلوب': 'Required', 'واتساب': 'WhatsApp', 'اتصل بنا': 'Call us', 'جارٍ التحميل…': 'Loading…', 'جاري التحميل...': 'Loading...', 'حدث خطأ': 'Something went wrong', 'أعد المحاولة': 'Try again',
+  // photo picker
+  'اضغط لإضافة صور': 'Tap to add photos', 'يمكنك اختيار أكثر من صورة (حتى 5 صور) بصيغة PNG أو JPG أو WebP': 'You can pick more than one photo (up to 5) in PNG, JPG or WebP format',
+  'الصور المختارة:': 'Selected photos:', 'حذف الصورة': 'Remove photo', 'الحد الأقصى 5 صور.': 'Maximum 5 photos.', 'جارٍ تجهيز الصور…': 'Preparing the photos…',
   // 3D viewer
   'أمام': 'Front', 'يمين': 'Right', 'خلف': 'Rear', 'يسار': 'Left', 'من فوق': 'Top',
   'اسحب للتدوير • قرّب بإصبعين أو بعجلة الماوس • اضغط على الزجاج أو النقطة الزرقاء': 'Drag to rotate • Pinch or use the mouse wheel to zoom • Tap a glass pane or the blue dot',
