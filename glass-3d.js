@@ -135,7 +135,7 @@ async function buildCar(T, onProgress, wanted = []) {
 
   // soft ground shadow
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
-  const gr = x.createRadialGradient(64, 64, 6, 64, 64, 62); gr.addColorStop(0, 'rgba(6,18,42,.38)'); gr.addColorStop(1, 'rgba(6,18,42,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  const gr = x.createRadialGradient(64, 64, 6, 64, 64, 62); gr.addColorStop(0, 'rgba(6,18,42,.55)'); gr.addColorStop(1, 'rgba(6,18,42,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
   const tex = track(new T.CanvasTexture(c)); const sh = new T.Mesh(track(new T.PlaneGeometry(6.4, 3.4)), track(new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
   sh.rotation.x = -Math.PI / 2; sh.position.y = .004; group.add(sh);
 
@@ -147,10 +147,15 @@ async function buildCar(T, onProgress, wanted = []) {
 }
 
 /* ------------------------------------------------------------------ viewer ---------------------------------------------------------------- */
-const VIEWS = { front: [0, .26], right: [Math.PI / 2, .26], rear: [Math.PI, .26], left: [-Math.PI / 2, .26], top: [Math.PI / 2, 1.32] };
+const VIEWS = { front: [0, .2], right: [Math.PI / 2, .2], rear: [Math.PI, .2], left: [-Math.PI / 2, .2], top: [Math.PI / 2, 1.32] };
 const VIEW_LABELS = { front: 'أمام', right: 'يمين', rear: 'خلف', left: 'يسار', top: 'من فوق' };
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TARGET = { x: 0, y: .78, z: 0 };
+/* Where the car stands on the background photo. carY: moves the car down(+)/up(-) as a fraction of the viewer height; size: car size multiplier; bgY: vertical position of the photo (%).
+   Open the page with ?tune3d=1 to set them with sliders on your phone, then paste the numbers it shows here. */
+const STAGE = { carY: 0, size: 1, bgY: 45 };
+const TUNE = /[?&]tune3d\b/.test(location.search);
+if (TUNE) { try { Object.assign(STAGE, JSON.parse(localStorage.getItem('dk_stage') || '{}')); } catch (e) {} }
 const MIN_RADIUS = 3.2, ZOOM_MAX = 1.3;                                          // closest the camera may get (never inside the car) / farthest, relative to the 'fit all' distance
 
 async function mount(glassEl) {
@@ -169,11 +174,11 @@ async function mount(glassEl) {
 
   // checkbox of every position, found through the same ids the wizard uses ("pos-<id>")
   const boxes = new Map();
-  for (const [id, code] of codes) { const b = document.getElementById('pos-' + id); if (b) boxes.set(code, { box: b, label: (b.closest('label')?.querySelector('span')?.textContent || code).trim() }); }
+  for (const [id, code] of codes) { const b = document.getElementById('pos-' + id); if (b) { const sp = b.closest('label')?.querySelector('span'); boxes.set(code, { box: b, labelEl: sp, label: (sp?.textContent || code).trim() }); } }
 
   const host = el('div', 'wz-3d'), live = el('div', 'wz-3d__live'), tip = el('div', 'wz-3d__tip'), loadEl = el('div', 'wz-3d__loading', 'جارٍ تحميل موديل السيارة…');
   live.setAttribute('aria-live', 'polite');
-  glassEl.insertBefore(host, glassEl.firstChild);
+  glassEl.insertBefore(host, glassEl.firstChild); host.style.setProperty('--bg-y', STAGE.bgY + '%');
   if (host.clientHeight < 200) { host.remove(); return fail('css/glass-3d.css is not loaded.'); }   // stylesheet missing -> do not touch the flat drawing
 
   let renderer;
@@ -213,19 +218,33 @@ async function mount(glassEl) {
   const zoomBox = el('div', 'wz-3d__zoom');
   for (const [a, t, l] of [['in', '+', 'تقريب'], ['out', '−', 'تبعيد'], ['reset', '⟲', 'إعادة ضبط العرض']]) { const b = el('button', '', t); b.type = 'button'; b.dataset.zoom = a; b.setAttribute('aria-label', l); zoomBox.append(b); }
   host.append(views, zoomBox, el('div', 'wz-3d__hint', 'اسحب للتدوير • قرّب بإصبعين أو بعجلة الماوس • اضغط على الزجاج أو النقطة الزرقاء'));
-  for (const p of car.parts.values()) { const b = boxes.get(p.code); p.box = b ? b.box : null; p.label = b ? b.label : p.code; }
+  for (const p of car.parts.values()) { const b = boxes.get(p.code); p.box = b ? b.box : null; p.labelEl = b ? b.labelEl : null; p.label = b ? b.label : p.code; }
 
   const v = { raf: 0, visible: true, t: 0, last: 0, tipTimer: 0, lastPick: 0, lastMove: 0, auto: !REDUCE_MOTION, press: null, pinch: null, ptrs: new Map(), hover: null,
-    cam: { theta: .75, phi: .3, tTheta: .75, tPhi: .3, vTheta: 0, vPhi: 0, fit: 8, zoom: 1, tZoom: 1, zMin: .4 } };
+    cam: { theta: .75, phi: .22, tTheta: .75, tPhi: .22, vTheta: 0, vPhi: 0, fit: 8, zoom: 1, tZoom: 1, zMin: .4 } };
   const clampZoom = z => Math.min(ZOOM_MAX, Math.max(v.cam.zMin, z)), clampPhi = p => Math.min(1.4, Math.max(.1, p));
   const raycaster = new T.Raycaster(), ndc = new T.Vector2();
 
   function size() {
-    const w = host.clientWidth || 1, h = host.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    const w = host.clientWidth || 1, h = host.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.setViewOffset(w, h, 0, -STAGE.carY * h, w, h);   // shifts the car up/down inside the viewer
     const tv = Math.tan(camera.fov / 2 * Math.PI / 180), th = tv * camera.aspect;
     v.cam.fit = Math.max(2.75 / th + 1, 1.7 / tv, 5.4); v.cam.zMin = Math.min(1, MIN_RADIUS / v.cam.fit); v.cam.tZoom = clampZoom(v.cam.tZoom); v.cam.zoom = clampZoom(v.cam.zoom);                           // whole car always fits (portrait or landscape) without getting too close
   }
   const ro = new ResizeObserver(size); ro.observe(host); size();
+  let tuner = null;
+  if (TUNE) {                                                                    // ?tune3d=1 : sliders to make the car stand on the floor of the background photo
+    tuner = el('div', 'wz-3d__tune');
+    const apply = () => { host.style.setProperty('--bg-y', STAGE.bgY + '%'); size(); try { localStorage.setItem('dk_stage', JSON.stringify(STAGE)); } catch (e) {} };
+    const mk = (name, key, min, max, step) => {
+      const r = document.createElement('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = STAGE[key];
+      const out = el('b', '', String(STAGE[key])), row = el('label', '', name + ' '); row.append(r, out);
+      r.addEventListener('input', () => { STAGE[key] = +r.value; out.textContent = r.value; apply(); }); tuner.append(row);
+    };
+    mk('مكان السيارة (فوق / تحت)', 'carY', -0.5, 0.5, 0.01); mk('حجم السيارة', 'size', 0.6, 1.5, 0.01); mk('مكان الخلفية (فوق / تحت)', 'bgY', 0, 100, 1);
+    const copy = el('button', '', 'نسخ القيم'), res = el('code'); copy.type = 'button';
+    copy.addEventListener('click', () => { const t = 'const STAGE = ' + JSON.stringify(STAGE) + ';'; res.textContent = t; try { navigator.clipboard.writeText(t); } catch (e) {} });
+    tuner.append(copy, res); host.after(tuner);
+  }
   const io = new IntersectionObserver(es => { v.visible = es[0].isIntersecting; }); io.observe(host);
 
   function style(p) {
@@ -243,8 +262,9 @@ async function mount(glassEl) {
     const p = hit && hit.object.userData.code ? car.parts.get(hit.object.userData.code) : null;
     return p && p.box ? p : null;
   };
+  const curLabel = p => ((p.labelEl && p.labelEl.textContent) || p.label || p.code).trim();   // read live from the list, so it follows the AR/EN switch
   function showTip(p, ev, ms) {
-    const r = host.getBoundingClientRect(); tip.textContent = p.label;
+    const r = host.getBoundingClientRect(); tip.textContent = curLabel(p);
     tip.style.transform = `translate(${Math.round(Math.min(Math.max(ev.clientX - r.left + 12, 6), r.width - 150))}px,${Math.round(Math.max(ev.clientY - r.top - 36, 44))}px)`;
     tip.classList.add('is-on'); clearTimeout(v.tipTimer); if (ms) v.tipTimer = setTimeout(() => tip.classList.remove('is-on'), ms);
   }
@@ -293,7 +313,7 @@ async function mount(glassEl) {
     const pr = release(ev); if (!pr || pr.moved) return;
     const p = partAt(ev); if (!p) return;
     p.box.click();                                                              // same as ticking the checkbox in the list
-    live.textContent = (p.box.checked ? 'تم تحديد ' : 'تم إلغاء تحديد ') + p.label;
+    live.textContent = (p.box.checked ? 'تم تحديد ' : 'تم إلغاء تحديد ') + curLabel(p);
     if (ev.pointerType !== 'mouse') showTip(p, ev, 1600);
   });
   canvas.addEventListener('pointerleave', () => { if (!v.press) setHover(null); });
@@ -316,7 +336,7 @@ async function mount(glassEl) {
   zoomBox.addEventListener('click', ev => {
     const b = ev.target.closest('button[data-zoom]'); if (!b) return; const a = b.dataset.zoom;
     if (a === 'in') zoomBy(.75); else if (a === 'out') zoomBy(1.33);
-    else { v.auto = false; const c = v.cam; c.tZoom = clampZoom(1); c.tPhi = .3; c.tTheta = c.theta + angDiff(.75, c.theta); c.vTheta = c.vPhi = 0; }   // reset view
+    else { v.auto = false; const c = v.cam; c.tZoom = clampZoom(1); c.tPhi = .22; c.tTheta = c.theta + angDiff(.75, c.theta); c.vTheta = c.vPhi = 0; }   // reset view
   });
   function setView(name) { const t = VIEWS[name]; if (!t) return; v.cam.vTheta = v.cam.vPhi = 0; v.cam.tTheta = v.cam.theta + angDiff(t[0], v.cam.theta); v.cam.tPhi = t[1]; }
 
@@ -339,7 +359,7 @@ async function mount(glassEl) {
     }
     const k = 1 - Math.exp(-dt * 9);                                              // frame-rate independent easing
     c.theta += angDiff(c.tTheta, c.theta) * k; c.phi += (c.tPhi - c.phi) * k; c.zoom += (c.tZoom - c.zoom) * k;
-    const radius = Math.max(MIN_RADIUS, c.fit * c.zoom), cp = Math.cos(c.phi);
+    const radius = Math.max(MIN_RADIUS, c.fit * c.zoom / STAGE.size), cp = Math.cos(c.phi);
     camera.position.set(TARGET.x + radius * cp * Math.cos(c.theta), TARGET.y + radius * Math.sin(c.phi), TARGET.z + radius * cp * Math.sin(c.theta));
     camera.lookAt(TARGET.x, TARGET.y, TARGET.z);
     for (const b of views.children) { const t = VIEWS[b.dataset.view]; if (t) b.classList.toggle('is-active', Math.abs(angDiff(t[0], c.theta)) < .35 && Math.abs(t[1] - c.phi) < .25); }
@@ -356,7 +376,7 @@ async function mount(glassEl) {
     cancelAnimationFrame(v.raf); clearTimeout(v.tipTimer);
     try { ro.disconnect(); io.disconnect(); } catch (e) {}
     try { car.disposables.forEach(o => o.dispose && o.dispose()); if (scene.environment) scene.environment.dispose(); renderer.dispose(); renderer.forceContextLoss(); } catch (e) {}
-    host.remove(); glassEl.classList.remove('has-3d'); if (!failed) delete glassEl.dataset.dk3d; if (diagram) diagram.hidden = false;
+    if (tuner) tuner.remove(); host.remove(); glassEl.classList.remove('has-3d'); if (!failed) delete glassEl.dataset.dk3d; if (diagram) diagram.hidden = false;
     if (current === api) current = null;
   }
   const api = { glassEl, cleanup, v, car, camera, canvas, setView, host };
