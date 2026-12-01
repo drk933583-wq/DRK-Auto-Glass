@@ -79,7 +79,7 @@ function splitGeometry(T, g) {
   });
 }
 
-async function buildCar(T, onProgress) {
+async function buildCar(T, onProgress, wanted = []) {
   const { root, carBox } = await loadCarModel(T, onProgress);
   const group = new T.Group(); group.add(root);
   const parts = new Map(), pickables = [], disposables = [];
@@ -101,9 +101,32 @@ async function buildCar(T, onProgress) {
       const mat = glassMat(), mesh = new T.Mesh(g, mat);
       mesh.position.copy(m.position); mesh.quaternion.copy(m.quaternion); mesh.scale.copy(m.scale); mesh.renderOrder = 2;
       m.parent.add(mesh); mesh.updateMatrixWorld(true);
-      if (code && !parts.has(code)) { mesh.userData.code = code; pickables.push(mesh); parts.set(code, { code, mesh, mat, on: false, hover: false }); report.push(code); }
+      if (code && !parts.has(code)) { mesh.userData.code = code; pickables.push(mesh); parts.set(code, { code, mesh, mat, bbox: b, on: false, hover: false }); report.push(code); }
     }
     m.parent.remove(m); m.geometry.dispose();                                         // the original merged mesh is replaced by the split pieces
+  }
+  /* Positions that exist in the order form but have NO glass in this GLB (panoramic roof, front/rear vent windows):
+     a pulsing hotspot dot is placed where that glass would be, so the customer can still pick them from the 3D view. */
+  const bb = k => (parts.get(k) || {}).bbox;
+  const ws = bb('front_windshield'), rw = bb('rear_windshield');
+  function hotPos(code) {
+    if (code === 'panoramic_roof') {
+      const x = ws && rw ? (ws.min.x + rw.max.x) / 2 : carBox.min.x + L * .36, y = ws || rw ? Math.max(ws ? ws.max.y : 0, rw ? rw.max.y : 0) : carBox.max.y * .8;
+      return [x, y + .05, 0];
+    }
+    const m = /^(quarter_front|vent_rear)_(right|left)$/.exec(code); if (!m) return null;
+    const d = bb((m[1] === 'quarter_front' ? 'door_front_' : 'door_rear_') + m[2]); if (!d) return null;
+    const x = m[1] === 'quarter_front' ? d.max.x + .13 : d.min.x - .1, y = d.min.y + (d.max.y - d.min.y) * .6;
+    return [x, y, m[2] === 'right' ? d.max.z + .08 : d.min.z - .08];
+  }
+  for (const code of wanted) {
+    if (parts.has(code)) continue; const pos = hotPos(code); if (!pos) continue;
+    const dotM = track(new T.MeshBasicMaterial({ color: 0x1E4278, transparent: true, opacity: .85 }));
+    const dot = new T.Mesh(track(new T.SphereGeometry(.075, 18, 14)), dotM);
+    const hit = new T.Mesh(track(new T.SphereGeometry(.17, 10, 8)), track(new T.MeshBasicMaterial({ visible: false })));   // bigger invisible target = easy to tap on a phone
+    dot.position.set(...pos); hit.position.set(...pos); dot.renderOrder = 3; dot.userData.code = hit.userData.code = code;
+    group.add(dot, hit); pickables.push(hit, dot);
+    parts.set(code, { code, mesh: dot, mat: dotM, on: false, hover: false, hotspot: true }); report.push(code + ' (dot)');
   }
   console.info('3D glass picker – clickable panes:', report.join(', '));
 
@@ -127,6 +150,7 @@ const VIEWS = { front: [0, .26], right: [Math.PI / 2, .26], rear: [Math.PI, .26]
 const VIEW_LABELS = { front: 'أمام', right: 'يمين', rear: 'خلف', left: 'يسار', top: 'من فوق' };
 const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TARGET = { x: 0, y: .78, z: 0 };
+const MIN_RADIUS = 3.2, ZOOM_MAX = 1.3;                                          // closest the camera may get (never inside the car) / farthest, relative to the 'fit all' distance
 
 async function mount(glassEl) {
   if (glassEl.dataset.dk3d) return;                                              // already loading / mounted / failed: never retry in a loop
@@ -170,7 +194,7 @@ async function mount(glassEl) {
   } catch (e) { console.warn('3D glass picker: environment lighting skipped.', e); }
 
   let car;
-  try { car = await buildCar(T, p => { loadEl.textContent = 'جارٍ تحميل موديل السيارة… ' + p; }); }
+  try { car = await buildCar(T, p => { loadEl.textContent = 'جارٍ تحميل موديل السيارة… ' + p; }, [...boxes.keys()]); }
   catch (error) {
     abort(); host.remove(); glassEl.classList.remove('has-3d'); if (diagram) diagram.hidden = false;
     return fail('Car model could not be loaded.', error);
@@ -181,23 +205,27 @@ async function mount(glassEl) {
 
   const views = el('div', 'wz-3d__views');
   for (const k of Object.keys(VIEWS)) { const b = el('button', '', VIEW_LABELS[k]); b.type = 'button'; b.dataset.view = k; views.append(b); }
-  host.append(views, el('div', 'wz-3d__hint', 'اسحب لتدوير السيارة • اضغط على الزجاج لتحديده'));
+  const zoomBox = el('div', 'wz-3d__zoom');
+  for (const [a, t, l] of [['in', '+', 'تقريب'], ['out', '−', 'تبعيد'], ['reset', '⟲', 'إعادة ضبط العرض']]) { const b = el('button', '', t); b.type = 'button'; b.dataset.zoom = a; b.setAttribute('aria-label', l); zoomBox.append(b); }
+  host.append(views, zoomBox, el('div', 'wz-3d__hint', 'اسحب للتدوير • قرّب بإصبعين أو بعجلة الماوس • اضغط على الزجاج أو النقطة الزرقاء'));
   for (const p of car.parts.values()) { const b = boxes.get(p.code); p.box = b ? b.box : null; p.label = b ? b.label : p.code; }
 
-  const v = { raf: 0, visible: true, t: 0, last: 0, tipTimer: 0, lastPick: 0, auto: !REDUCE_MOTION, press: null, hover: null,
-    cam: { theta: .75, phi: .3, radius: 10, tTheta: .75, tPhi: .3 } };
+  const v = { raf: 0, visible: true, t: 0, last: 0, tipTimer: 0, lastPick: 0, lastMove: 0, auto: !REDUCE_MOTION, press: null, pinch: null, ptrs: new Map(), hover: null,
+    cam: { theta: .75, phi: .3, tTheta: .75, tPhi: .3, vTheta: 0, vPhi: 0, fit: 8, zoom: 1, tZoom: 1, zMin: .4 } };
+  const clampZoom = z => Math.min(ZOOM_MAX, Math.max(v.cam.zMin, z)), clampPhi = p => Math.min(1.4, Math.max(.1, p));
   const raycaster = new T.Raycaster(), ndc = new T.Vector2();
 
   function size() {
     const w = host.clientWidth || 1, h = host.clientHeight || 1; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
     const tv = Math.tan(camera.fov / 2 * Math.PI / 180), th = tv * camera.aspect;
-    v.cam.radius = Math.max(2.75 / th + 1, 1.7 / tv, 5.4);                           // whole car always fits (portrait or landscape) without getting too close
+    v.cam.fit = Math.max(2.75 / th + 1, 1.7 / tv, 5.4); v.cam.zMin = Math.min(1, MIN_RADIUS / v.cam.fit); v.cam.tZoom = clampZoom(v.cam.tZoom); v.cam.zoom = clampZoom(v.cam.zoom);                           // whole car always fits (portrait or landscape) without getting too close
   }
   const ro = new ResizeObserver(size); ro.observe(host); size();
   const io = new IntersectionObserver(es => { v.visible = es[0].isIntersecting; }); io.observe(host);
 
   function style(p) {
     const m = p.mat;
+    if (p.hotspot) { if (p.on) { m.color.set(0x3FB0BE); m.opacity = 1; } else if (p.hover) { m.color.set(0x8FD6E0); m.opacity = 1; } else { m.color.set(0x1E4278); m.opacity = .85; } return; }
     if (p.on) { m.color.set(0x3FB0BE); m.opacity = .9; m.emissive.set(0x1F8C9A); }
     else if (p.hover) { m.color.set(0x8FD6E0); m.opacity = .8; m.emissive.set(0x2A94A3); m.emissiveIntensity = .3; }
     else { m.color.set(0x1D2C38); m.opacity = .5; m.emissive.set(0x000000); m.emissiveIntensity = 0; }
@@ -222,34 +250,70 @@ async function mount(glassEl) {
     host.classList.toggle('is-pick', !!p);
   };
 
-  canvas.addEventListener('pointerdown', ev => { v.auto = false; v.press = { x: ev.clientX, y: ev.clientY, moved: false, id: ev.pointerId }; try { canvas.setPointerCapture(ev.pointerId); } catch (e) {} });
+  const pinchDist = () => { const [a, b] = [...v.ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+  canvas.addEventListener('pointerdown', ev => {
+    v.auto = false; v.ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    v.cam.vTheta = v.cam.vPhi = 0;                                                // touching stops any fling
+    if (v.ptrs.size === 1) v.press = { x: ev.clientX, y: ev.clientY, moved: false };
+    else if (v.ptrs.size === 2) { v.press = null; v.pinch = { d: pinchDist(), z: v.cam.tZoom }; setHover(null); }
+  });
   canvas.addEventListener('pointermove', ev => {
+    const pt = v.ptrs.get(ev.pointerId); if (pt) { pt.x = ev.clientX; pt.y = ev.clientY; }
+    if (v.pinch && v.ptrs.size >= 2) { v.cam.tZoom = clampZoom(v.pinch.z * v.pinch.d / pinchDist()); return; }   // two fingers = zoom
     const pr = v.press;
     if (pr) {
       const dx = ev.clientX - pr.x, dy = ev.clientY - pr.y;
       if (!pr.moved && Math.hypot(dx, dy) > 5) pr.moved = true;
-      if (pr.moved) { v.cam.tTheta = v.cam.theta -= dx * .011; v.cam.tPhi = v.cam.phi = Math.min(1.4, Math.max(.1, v.cam.phi + dy * .006)); pr.x = ev.clientX; pr.y = ev.clientY; setHover(null); }
-    } else if (ev.pointerType === 'mouse') {
+      if (pr.moved) {                                                             // drag moves the TARGET angle; the camera eases to it (smooth) and keeps gliding after release
+        const c = v.cam, dT = -dx * .009, dP = dy * .005;
+        c.tTheta += dT; c.tPhi = clampPhi(c.tPhi + dP); c.vTheta = c.vTheta * .5 + dT * .5; c.vPhi = c.vPhi * .5 + dP * .5; v.lastMove = performance.now();
+        pr.x = ev.clientX; pr.y = ev.clientY; setHover(null);
+      }
+    } else if (ev.pointerType === 'mouse' && !v.pinch) {
       const now = performance.now(); if (now - v.lastPick < 60) return; v.lastPick = now;    // the model is heavy: do not raycast on every mouse event
       setHover(partAt(ev), ev);
     }
   });
+  const release = ev => {
+    v.ptrs.delete(ev.pointerId);
+    if (v.pinch) {                                                                // pinch ended: a remaining finger continues as a drag, never as a tap
+      if (v.ptrs.size < 2) { v.pinch = null; if (v.ptrs.size === 1) { const [r] = v.ptrs.values(); v.press = { x: r.x, y: r.y, moved: true }; } }
+      return null;
+    }
+    const pr = v.press; v.press = null;
+    if (pr && pr.moved && performance.now() - v.lastMove > 90) v.cam.vTheta = v.cam.vPhi = 0;   // finger rested before lifting: no fling
+    return pr;
+  };
   canvas.addEventListener('pointerup', ev => {
-    const pr = v.press; v.press = null; if (!pr || pr.moved) return;
+    const pr = release(ev); if (!pr || pr.moved) return;
     const p = partAt(ev); if (!p) return;
     p.box.click();                                                              // same as ticking the checkbox in the list
     live.textContent = (p.box.checked ? 'تم تحديد ' : 'تم إلغاء تحديد ') + p.label;
     if (ev.pointerType !== 'mouse') showTip(p, ev, 1600);
   });
   canvas.addEventListener('pointerleave', () => { if (!v.press) setHover(null); });
-  canvas.addEventListener('pointercancel', () => { v.press = null; });
+  canvas.addEventListener('pointercancel', ev => { release(ev); });
+  canvas.addEventListener('wheel', ev => {                                      // mouse wheel / trackpad pinch = zoom
+    ev.preventDefault(); v.auto = false; const d = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+    v.cam.tZoom = clampZoom(v.cam.tZoom * Math.exp(d * .0016));
+  }, { passive: false });
+  const zoomBy = f => { v.auto = false; v.cam.tZoom = clampZoom(v.cam.tZoom * f); };
   canvas.addEventListener('keydown', ev => {
-    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { v.auto = false; v.cam.tTheta += (ev.key === 'ArrowLeft' ? -1 : 1) * .35; ev.preventDefault(); }
+    const k = ev.key, c = v.cam; let used = true; v.auto = false;
+    if (k === 'ArrowLeft') c.tTheta -= .35; else if (k === 'ArrowRight') c.tTheta += .35;
+    else if (k === 'ArrowUp') c.tPhi = clampPhi(c.tPhi + .12); else if (k === 'ArrowDown') c.tPhi = clampPhi(c.tPhi - .12);
+    else if (k === '+' || k === '=') zoomBy(.8); else if (k === '-' || k === '_') zoomBy(1.25); else used = false;
+    if (used) ev.preventDefault();
   });
   views.addEventListener('click', ev => {
     const b = ev.target.closest('button[data-view]'); if (!b) return; v.auto = false; setView(b.dataset.view);
   });
-  function setView(name) { const t = VIEWS[name]; if (!t) return; v.cam.tTheta = v.cam.theta + angDiff(t[0], v.cam.theta); v.cam.tPhi = t[1]; }
+  zoomBox.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-zoom]'); if (!b) return; const a = b.dataset.zoom;
+    if (a === 'in') zoomBy(.75); else if (a === 'out') zoomBy(1.33);
+    else { v.auto = false; const c = v.cam; c.tZoom = clampZoom(1); c.tPhi = .3; c.tTheta = c.theta + angDiff(.75, c.theta); c.vTheta = c.vPhi = 0; }   // reset view
+  });
+  function setView(name) { const t = VIEWS[name]; if (!t) return; v.cam.vTheta = v.cam.vPhi = 0; v.cam.tTheta = v.cam.theta + angDiff(t[0], v.cam.theta); v.cam.tPhi = t[1]; }
 
   function frame(now) {
     v.raf = requestAnimationFrame(frame);
@@ -258,14 +322,20 @@ async function mount(glassEl) {
     for (const p of car.parts.values()) {                                         // the checkbox list is the single source of truth
       const on = !!(p.box && p.box.checked);
       if (on !== p.on) { p.on = on; style(p); }
-      if (p.on) p.mat.emissiveIntensity = REDUCE_MOTION ? .5 : .45 + .2 * Math.sin(v.t * 2.4);
+      if (p.hotspot) p.mesh.scale.setScalar((p.on ? 1.35 : p.hover ? 1.4 : 1) * (REDUCE_MOTION ? 1 : 1 + .14 * Math.sin(v.t * 3.2)));   // pulsing dot
+      else if (p.on) p.mat.emissiveIntensity = REDUCE_MOTION ? .5 : .45 + .2 * Math.sin(v.t * 2.4);
     }
     const c = v.cam;
     if (v.auto) c.tTheta += dt * .22;
-    const k = Math.min(1, dt * 7);
-    c.theta += angDiff(c.tTheta, c.theta) * k; c.phi += (c.tPhi - c.phi) * k;
-    const cp = Math.cos(c.phi);
-    camera.position.set(TARGET.x + c.radius * cp * Math.cos(c.theta), TARGET.y + c.radius * Math.sin(c.phi), TARGET.z + c.radius * cp * Math.sin(c.theta));
+    if (!v.press && !v.pinch && (c.vTheta || c.vPhi)) {                           // inertia: keeps gliding after you let go, then slows down
+      const f = dt * 60; c.tTheta += c.vTheta * f; c.tPhi = clampPhi(c.tPhi + c.vPhi * f);
+      const decay = Math.pow(.92, f); c.vTheta *= decay; c.vPhi *= decay;
+      if (Math.abs(c.vTheta) < 1e-4) c.vTheta = 0; if (Math.abs(c.vPhi) < 1e-4) c.vPhi = 0;
+    }
+    const k = 1 - Math.exp(-dt * 9);                                              // frame-rate independent easing
+    c.theta += angDiff(c.tTheta, c.theta) * k; c.phi += (c.tPhi - c.phi) * k; c.zoom += (c.tZoom - c.zoom) * k;
+    const radius = Math.max(MIN_RADIUS, c.fit * c.zoom), cp = Math.cos(c.phi);
+    camera.position.set(TARGET.x + radius * cp * Math.cos(c.theta), TARGET.y + radius * Math.sin(c.phi), TARGET.z + radius * cp * Math.sin(c.theta));
     camera.lookAt(TARGET.x, TARGET.y, TARGET.z);
     for (const b of views.children) { const t = VIEWS[b.dataset.view]; if (t) b.classList.toggle('is-active', Math.abs(angDiff(t[0], c.theta)) < .35 && Math.abs(t[1] - c.phi) < .25); }
     renderer.render(scene, camera);
@@ -299,7 +369,7 @@ if (wizard) {
 
 /* small public helper (used by tests / handy in the console):  DKGlass3D.selected(), DKGlass3D.setView('right') */
 window.DKGlass3D = {
-  version: '2.0',
+  version: '2.1',
   get active() { return !!current; },
   selected() { return current ? [...current.car.parts.values()].filter(p => p.on).map(p => p.code) : []; },
   panes() { return current ? [...current.car.parts.keys()] : []; },
