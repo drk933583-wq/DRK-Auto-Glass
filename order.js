@@ -7,7 +7,7 @@ import { specsStep, glassStep, label, posLabel, specLabel } from './glass-select
 
 export const newState = () => ({
   token: crypto.randomUUID(),          // idempotency key: a retry of the same order never creates a duplicate
-  vehicle: {}, vin: '', specs: {}, origin: '', photo: null, positions: new Set(), glassUnknown: false, otherNote: '',
+  vehicle: {}, vin: '', specs: {}, origin: '', photos: [], positions: new Set(), glassUnknown: false, otherNote: '',
   service: { method: '', branch_id: '', branch_label: '', address: '' }, customer: { name: '', phone: '', phone2: '', address: '', notes: '' },
 });
 export const PHONE_RE = /^\+?[0-9]{10,15}$/;
@@ -78,7 +78,7 @@ export function summaryRows(state, cat) {
   const specs = cat.specs.filter(s => s.code !== 'origin').map(s => `${specLabel(s)}: ${state.specs[s.code] ? label(state.specs[s.code]) : 'لم يُحدَّد'}`);
   rows.push(['المواصفات', specs.length ? specs : 'لا توجد', 1]);
   rows.push(['مصدر الزجاج', state.origin ? label(state.origin) : 'لم يُحدَّد', 1]);
-  if (state.photo) rows.push(['صورة مرفقة', state.photo.name + ' (يصل رابطها في رسالة واتساب)', 1]);
+  if (state.photos?.length) rows.push([`صور مرفقة (${state.photos.length}) - تصل روابطها في رسالة واتساب`, state.photos.map(f => f.name), 1]);
   const pos = cat.positions.filter(p => state.positions.has(p.id)).map(p => posLabel(p) + (p.code === 'other' && (state.otherNote || '').trim() ? `: ${state.otherNote.trim()}` : ''));
   rows.push(['الزجاج المطلوب', pos.length ? pos : 'لا أعلم (سيساعدك فريق المبيعات)', 2]);
   rows.push(['طريقة الخدمة', serviceLabel(state.service), 3]);
@@ -137,11 +137,12 @@ export async function initWizard(root, settings = {}) {
 // ===================== Order submission (Phase 6) =====================
 const ERR = { invalid_name: 'الاسم غير صحيح.', invalid_phone: 'رقم الموبايل غير صحيح.', invalid_phone2: 'الرقم الإضافي غير صحيح.',
   invalid_service_method: 'طريقة الخدمة غير صحيحة.', invalid_positions: 'اختيار الزجاج غير صحيح.', invalid_branch: 'الفرع المختار لم يعد متاحًا. ارجع واختر فرعًا آخر.',
-  address_required: 'العنوان مطلوب للخدمة المتنقلة.', invalid_year: 'سنة الصنع غير صحيحة.', invalid_vehicle: 'السيارة المختارة لم تعد متاحة. ارجع واختيرها مرة أخرى.', rate_limited: 'تم إرسال عدد كبير من الطلبات. حاول بعد قليل أو تواصل معنا مباشرة.', invalid_position: 'أحد مواضع الزجاج لم يعد متاحًا. ارجع وأعد الاختيار.' };
+  address_required: 'العنوان مطلوب للخدمة المتنقلة.', invalid_year: 'سنة الصنع غير صحيحة.', too_many_photos: 'عدد الصور أكبر من المسموح (5 صور). احذف بعضها وأعد المحاولة.', invalid_photo_path: 'تعذّر قبول الصور. احذفها وأعد المحاولة.', invalid_photos: 'تعذّر قبول الصور. احذفها وأعد المحاولة.', invalid_vehicle: 'السيارة المختارة لم تعد متاحة. ارجع واختيرها مرة أخرى.', rate_limited: 'تم إرسال عدد كبير من الطلبات. حاول بعد قليل أو تواصل معنا مباشرة.', invalid_position: 'أحد مواضع الزجاج لم يعد متاحًا. ارجع وأعد الاختيار.' };
 const errText = e => { const k = Object.keys(ERR).find(k => (e?.message || '').includes(k)); return k ? ERR[k]
   : 'تعذّر حفظ الطلب. تحقق من الاتصال بالإنترنت وأعد المحاولة. بياناتك ما زالت محفوظة هنا.'; };
 
-export function buildPayload(state, cat, uploadPath) {
+export function buildPayload(state, cat, uploadPaths) {
+  const paths = Array.isArray(uploadPaths) ? uploadPaths : (uploadPaths ? [uploadPaths] : []);
   const v = state.vehicle, s = state.service, c = state.customer, method = s.method || 'unspecified';
   const specs = {};
   for (const sp of cat.specs) if (sp.code !== 'origin' && state.specs[sp.code]) specs[sp.code] = { label: specLabel(sp), value: state.specs[sp.code] };
@@ -155,18 +156,24 @@ export function buildPayload(state, cat, uploadPath) {
     customer: { name: c.name.trim(), phone: cleanPhone(c.phone), phone2: c.phone2 ? cleanPhone(c.phone2) : null, vin: state.vin || null, notes: (c.notes || '').trim() || null },
     positions: [...state.positions].map(id => ({ position_id: id, note: other && id === other.id ? (state.otherNote || '').trim() || null : null })),
     positions_unknown: !!state.glassUnknown || state.positions.size === 0,
-    upload_path: uploadPath || null, client_token: state.token,
+    upload_path: paths[0] || null, upload_paths: paths, client_token: state.token,       // both keys: works with the old and the new database function
   };
 }
 
-async function uploadPhoto(state) {
-  if (!state.photo) return null;
-  if (state.uploadedFor === state.photo) return state.uploadedPath;           // retry: don't upload twice
-  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[state.photo.type];
-  const path = `orders/${crypto.randomUUID()}.${ext}`;
-  const { error } = await supabase.storage.from('customer-uploads').upload(path, state.photo, { contentType: state.photo.type });
-  if (error) throw Object.assign(new Error('photo_upload_failed'), { photo: true });
-  state.uploadedPath = path; state.uploadedFor = state.photo; return path;
+async function uploadPhotos(state) {
+  const files = state.photos || [], done = state.uploaded || (state.uploaded = new Map());     // File -> storage path (a retry never uploads a file twice)
+  const paths = [];
+  for (const f of files) {
+    if (!done.has(f)) {
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.type];
+      const path = `orders/${crypto.randomUUID()}.${ext}`;
+      const { error } = await supabase.storage.from('customer-uploads').upload(path, f, { contentType: f.type });
+      if (error) throw Object.assign(new Error('photo_upload_failed'), { photo: true });
+      done.set(f, path);
+    }
+    paths.push(done.get(f));
+  }
+  return paths;
 }
 
 /** The order is saved in Supabase FIRST. WhatsApp is opened only after a successful save. */
@@ -174,14 +181,14 @@ async function submitOrder({ root, state, cat, settings, btn, err, restart }) {
   if (state.ref) return;                                                       // already saved: never create a duplicate
   btn.disabled = true; btn.textContent = 'جارٍ حفظ الطلب…'; err.textContent = '';
   try {
-    const path = await uploadPhoto(state);
-    const { data, error } = await supabase.rpc('create_order', { p: buildPayload(state, cat, path) });
+    const paths = await uploadPhotos(state);
+    const { data, error } = await supabase.rpc('create_order', { p: buildPayload(state, cat, paths) });
     if (error) throw error;
     if (!data?.reference) throw new Error('no_reference');
     state.ref = data.reference;
-    // WhatsApp links cannot attach files, so the photo travels as a link inside the message.
-    const photoUrl = path ? supabase.storage.from('customer-uploads').getPublicUrl(path).data.publicUrl : null;
-    const url = waUrl(settings.whatsapp_number, buildMessage(state.ref, state, cat, settings.company_name || 'DR. KHALED', photoUrl));
+    // WhatsApp links cannot attach files, so every photo travels as a link inside the message.
+    const photoUrls = paths.map(p => supabase.storage.from('customer-uploads').getPublicUrl(p).data.publicUrl);
+    const url = waUrl(settings.whatsapp_number, buildMessage(state.ref, state, cat, settings.company_name || 'DR. KHALED', photoUrls));
     root.replaceChildren(h('div', { class: 'wz-done', role: 'status' }, h('h3', {}, 'تم حفظ طلبك بنجاح'),
       h('p', {}, 'رقم الطلب: ', h('strong', { dir: 'ltr' }, state.ref)),
       url ? h('p', { class: 'wz-note' }, 'سنفتح واتساب برسالة جاهزة. اضغط "إرسال" داخل واتساب لإكمال التواصل مع فريق المبيعات. طلبك محفوظ لدينا حتى لو لم ترسل الرسالة.')
@@ -191,7 +198,7 @@ async function submitOrder({ root, state, cat, settings, btn, err, restart }) {
     if (url) setTimeout(() => { location.href = url; }, 1500);
   } catch (e) {
     console.error('Order submit failed:', e);
-    err.textContent = e.photo ? 'تعذّر رفع الصورة. أعد المحاولة أو ارجع واحذفها.' : errText(e);   // data stays in `state`
+    err.textContent = e.photo ? 'تعذّر رفع إحدى الصور. أعد المحاولة أو ارجع واحذفها.' : errText(e);   // data stays in `state`
     btn.disabled = false; btn.textContent = 'إعادة المحاولة';
   }
 }
