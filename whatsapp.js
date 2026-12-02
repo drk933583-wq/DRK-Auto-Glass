@@ -1,11 +1,12 @@
 // Builds the Arabic WhatsApp message + wa.me URL. WhatsApp only opens a draft: the customer must press Send.
-// wa.me cannot attach files, so an uploaded photo is included as a link inside the message text.
+// wa.me cannot attach files, so every uploaded photo is included as a link inside the message text.
 import { label, posLabel, specLabel } from './glass-selector.js';
 
 export const cleanPhone = s => (s || '').replace(/[\s-]/g, '');
 const NA = 'غير متوفر', UNK = 'لا أعلم';
 
-export function buildMessage(ref, state, cat, company = 'DR. KHALED', photoUrl = null) {
+export function buildMessage(ref, state, cat, company = 'DR. KHALED', photoUrls = []) {
+  const urls = (Array.isArray(photoUrls) ? photoUrls : [photoUrls]).filter(Boolean);        // accepts one link or a list
   const v = state.vehicle, s = state.service, c = state.customer, L = [];
   L.push(`طلب جديد – ${company}`, '', `رقم الطلب: ${ref}`, '', 'بيانات السيارة:');
   if (v.manual) L.push(`السيارة (تحقق يدوي): ${[v.mbrand, v.mmodel, v.myear].filter(Boolean).join(' ') || UNK}`);
@@ -21,7 +22,8 @@ export function buildMessage(ref, state, cat, company = 'DR. KHALED', photoUrl =
   const pos = cat.positions.filter(p => state.positions.has(p.id));
   if (pos.length) pos.forEach(p => L.push(`- ${posLabel(p)}${p.code === 'other' && (state.otherNote || '').trim() ? ': ' + state.otherNote.trim() : ''}`));
   else L.push(`- ${UNK}، أرجو مساعدتي في تحديد الزجاج المناسب`);
-  if (photoUrl) L.push('', 'صورة الزجاج:', photoUrl);
+  if (urls.length === 1) L.push('', 'صورة الزجاج:', urls[0]);
+  else if (urls.length > 1) L.push('', `صور الزجاج (${urls.length}):`, ...urls.map((u, i) => `${i + 1}) ${u}`));
   L.push('', 'طريقة الخدمة:',
     s.method === 'branch' ? `التوجه إلى فرع: ${s.branch_label || 'لم يُحدَّد'}`
     : s.method === 'mobile' ? `خدمة متنقلة – العنوان: ${(s.address || '').trim() || 'سيتم تحديده'}` : 'لم تُحدَّد بعد');
