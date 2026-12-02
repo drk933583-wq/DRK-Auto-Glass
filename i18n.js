@@ -50,6 +50,8 @@ const RAW = {
   // photo picker
   'اضغط لإضافة صور': 'Tap to add photos', 'يمكنك اختيار أكثر من صورة (حتى 5 صور) بصيغة PNG أو JPG أو WebP': 'You can pick more than one photo (up to 5) in PNG, JPG or WebP format',
   'الصور المختارة:': 'Selected photos:', 'حذف الصورة': 'Remove photo', 'الحد الأقصى 5 صور.': 'Maximum 5 photos.', 'جارٍ تجهيز الصور…': 'Preparing the photos…',
+  'صور للزجاج أو السيارة (اختياري، حتى 5 صور). ستصل روابطها لفريق المبيعات داخل رسالة واتساب': 'Photos of the glass or the car (optional, up to 5). Their links will reach the sales team inside the WhatsApp message',
+  'يمكنك إضافة الصور دفعة واحدة أو واحدة تلو الأخرى • PNG أو JPG أو WebP • حتى 5MB للصورة': 'Add the photos all at once or one by one • PNG, JPG or WebP • up to 5MB each',
   // 3D viewer
   'أمام': 'Front', 'يمين': 'Right', 'خلف': 'Rear', 'يسار': 'Left', 'من فوق': 'Top',
   'اسحب للتدوير • قرّب بإصبعين أو بعجلة الماوس • اضغط على الزجاج أو النقطة الزرقاء': 'Drag to rotate • Pinch or use the mouse wheel to zoom • Tap a glass pane or the blue dot',
