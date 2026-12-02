@@ -2,69 +2,11 @@
 import { supabase } from './supabase.js';
 import { h } from './components.js';
 
+export const MAX_PHOTOS = 5;      // keep equal to v_max_photos in database/migrations/006_multiple_photos.sql
 export const LABELS = { yes: 'نعم', no: 'لا', not_sure: 'غير متأكد', egyptian: 'مصري', imported: 'مستورد', no_preference: 'لا يوجد تفضيل' };
 export const label = c => LABELS[c] || c;
 export const posLabel = p => p.label_ar || p.label_en || p.name;
 export const specLabel = s => s.label_ar || s.label_en || s.code;
-
-/* ------------------------------------------------------------------ photo picker (several photos) ------------------------------------------------
-   state.photos = array of File (new);  state.photo = state.photos[0] (kept so the existing order/upload code keeps working). */
-const MAX_PHOTOS = 5, MAX_BYTES = 5 * 1024 * 1024, PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-const urlOf = new WeakMap();
-const urlFor = f => { let u = urlOf.get(f); if (!u) urlOf.set(f, (u = URL.createObjectURL(f))); return u; };
-
-// Phone photos are often 4-10 MB: big ones are shrunk (max 2000 px, JPEG) instead of being rejected.
-async function prepPhoto(f) {
-  if (f.size <= 2 * 1024 * 1024) return f;
-  try {
-    const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
-    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85));
-    if (blob && blob.size < f.size) return new File([blob], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: f.lastModified });
-  } catch (e) { /* keep the original */ }
-  return f;
-}
-
-function photoPicker(state, msg) {
-  if (!Array.isArray(state.photos)) state.photos = state.photo ? [state.photo] : [];
-  const thumbs = h('div', { class: 'wz-thumbs' }), count = h('strong', {}), countRow = h('p', { class: 'wz-note wz-photocount' }, 'الصور المختارة: ', count);
-  const file = h('input', { type: 'file', accept: PHOTO_TYPES.join(','), class: 'wz-drop__input' }); file.multiple = true;
-  const icon = svgEl('svg', { viewBox: '0 0 24 24', class: 'wz-drop__icon', 'aria-hidden': 'true' });
-  icon.append(svgEl('path', { d: 'M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z' }), svgEl('circle', { cx: 12, cy: 13, r: 3.5 }));
-  const drop = h('label', { class: 'wz-drop' }, file, icon, h('span', { class: 'wz-drop__title' }, 'اضغط لإضافة صور'),
-    h('small', { class: 'wz-drop__sub' }, `يمكنك اختيار أكثر من صورة (حتى ${MAX_PHOTOS} صور) بصيغة PNG أو JPG أو WebP`));
-
-  function render() {
-    state.photo = state.photos[0] || null;                                        // legacy single-photo field
-    count.textContent = state.photos.length + ' / ' + MAX_PHOTOS; countRow.hidden = !state.photos.length;
-    thumbs.replaceChildren(...state.photos.map((f, i) => {
-      const rm = h('button', { type: 'button', class: 'wz-thumb__rm', 'aria-label': 'حذف الصورة' }, '×');
-      rm.addEventListener('click', () => { URL.revokeObjectURL(urlFor(f)); urlOf.delete(f); state.photos.splice(i, 1); msg.textContent = ''; render(); });
-      return h('div', { class: 'wz-thumb' }, h('img', { src: urlFor(f), alt: f.name }), rm);
-    }));
-    const full = state.photos.length >= MAX_PHOTOS; drop.classList.toggle('is-full', full); file.disabled = full;
-  }
-  async function add(list) {
-    const errs = []; drop.classList.add('is-busy'); msg.textContent = 'جارٍ تجهيز الصور…';
-    for (const f of list) {
-      if (!PHOTO_TYPES.includes(f.type)) { errs.push('نوع الصورة غير مسموح (PNG أو JPG أو WebP).'); continue; }
-      const key = f.name + '|' + f.size + '|' + f.lastModified;
-      if (state.photos.some(p => p.dkKey === key)) continue;                      // same photo picked twice
-      if (state.photos.length >= MAX_PHOTOS) { errs.push(`الحد الأقصى ${MAX_PHOTOS} صور.`); break; }
-      const g = await prepPhoto(f);
-      if (g.size > MAX_BYTES) { errs.push('حجم الصورة أكبر من 5MB.'); continue; }
-      g.dkKey = key; state.photos.push(g);
-    }
-    drop.classList.remove('is-busy'); msg.textContent = errs[0] || ''; render();
-  }
-  file.addEventListener('change', () => { const list = [...file.files]; file.value = ''; if (list.length) add(list); });
-  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
-  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); add([...(e.dataTransfer?.files || [])]); });
-  render();
-  return h('div', { class: 'wz-field' }, h('span', {}, 'صورة للزجاج أو السيارة (اختياري). سيصل رابطها لفريق المبيعات داخل رسالة واتساب . مع توضيح مواضع الحساس أو الكاميرا لدى الزجاج الأمامى ( شبلونة الزجاج ) '), drop, countRow, thumbs);
-}
 
 export function specsStep(box, state, cat) {
   const msg = h('p', { class: 'wz-note' }), posByCode = Object.fromEntries(cat.positions.map(p => [p.code, p]));
@@ -77,8 +19,29 @@ export function specsStep(box, state, cat) {
       return h('label', { class: 'wz-radio' }, r, label(o)); });
     return h('fieldset', { class: 'wz-fs' }, h('legend', {}, specLabel(s)), hint ? h('small', { class: 'wz-note' }, hint) : null, h('div', { class: 'wz-opts' }, opts));
   });
-  box.replaceChildren(h('h3', {}, 'المواصفات الفنية'), h('p', { class: 'wz-note' }, 'كل المواصفات اختيارية. إذا لم تكن متأكدًا اختر "غير متأكد".'),
-    ...groups, photoPicker(state, msg), msg);
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true });
+  const list = h('ul', {}); Object.assign(list.style, { listStyle: 'none', padding: '0', margin: '.4rem 0' });
+  state.photos = state.photos || [];
+  const drawPhotos = () => {
+    list.replaceChildren(...state.photos.map((f, i) => h('li', {}, `${i + 1}. ${f.name}  `,
+      h('button', { type: 'button', class: 'wz-link', onclick: () => { state.photos.splice(i, 1); drawPhotos(); } }, 'حذف'))));
+    msg.textContent = state.photos.length ? `الصور المختارة: ${state.photos.length} من ${MAX_PHOTOS}` : '';
+    file.disabled = state.photos.length >= MAX_PHOTOS;
+  };
+  file.addEventListener('change', () => {                                        // every pick ADDS to the list, so photos can be taken one by one
+    const problems = [];
+    for (const f of [...file.files]) {
+      if (state.photos.length >= MAX_PHOTOS) { problems.push(`الحد الأقصى ${MAX_PHOTOS} صور.`); break; }
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) { problems.push(`"${f.name}": نوع غير مسموح (PNG أو JPG أو WebP).`); continue; }
+      if (f.size > 5 * 1024 * 1024) { problems.push(`"${f.name}": أكبر من 5MB.`); continue; }
+      if (state.photos.some(x => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified)) continue;   // same file picked twice
+      state.photos.push(f);
+    }
+    file.value = ''; drawPhotos(); if (problems.length) msg.textContent += (msg.textContent ? ' — ' : '') + problems.join(' ');
+  });
+  box.replaceChildren(h('h3', {}, 'المواصفات الفنية'), h('p', { class: 'wz-note' }, 'كل المواصفات اختيارية. إذا لم تكن متأكدًا اختر \"غير متأكد\".'),
+    ...groups, h('label', { class: 'wz-field' }, h('span', {}, `صور للزجاج أو السيارة (اختياري، حتى ${MAX_PHOTOS} صور). ستصل روابطها لفريق المبيعات داخل رسالة واتساب`), file), list, msg);
+  drawPhotos();
   return { validate: () => null };
 }
 
